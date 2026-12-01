@@ -1,0 +1,185 @@
+import { q } from "./db";
+
+export type Range = "28d" | "90d" | "16m";
+export const RANGE_DAYS: Record<Range, number> = { "28d": 28, "90d": 90, "16m": 480 };
+
+export type Totals = { clicks: number; impressions: number; ctr: number | null; position: number | null };
+export type Kpis = { end: string | null; cur: Totals; prev: Totals };
+
+const EMPTY: Totals = { clicks: 0, impressions: 0, ctr: null, position: null };
+
+export async function listSites() {
+  return q<{
+    id: string; domain: string; client: string | null; gsc_site_url: string | null;
+    ga4_property_id: string | null; end: string | null;
+    clicks: number | null; impressions: number | null; prev_clicks: number | null; prev_impressions: number | null;
+    high_issues: number | null; last_crawl: string | null;
+  }>(`
+    with ends as (
+      select property_id, max(date) as end from gsc_site_daily group by property_id
+    ), tot as (
+      select s.property_id,
+        sum(s.clicks) filter (where s.date > e.end - 28)                        as clicks,
+        sum(s.impressions) filter (where s.date > e.end - 28)                   as impressions,
+        sum(s.clicks) filter (where s.date <= e.end - 28 and s.date > e.end - 56)      as prev_clicks,
+        sum(s.impressions) filter (where s.date <= e.end - 28 and s.date > e.end - 56) as prev_impressions
+      from gsc_site_daily s join ends e using (property_id)
+      where s.date > e.end - 56
+      group by s.property_id
+    ), crawl as (
+      select l.property_id, l.finished_at::date::text as last_crawl,
+             (select count(*) from crawl_issues i where i.run_id = l.id and i.severity = 'high') as high_issues
+      from v_crawl_latest l
+    )
+    select distinct on (p.domain)
+      p.id, p.domain, c.name as client, p.gsc_site_url, p.ga4_property_id, e.end::text as end,
+      t.clicks, t.impressions, t.prev_clicks, t.prev_impressions, cr.high_issues, cr.last_crawl
+    from properties p
+    left join clients c on c.id = p.client_id
+    left join ends e on e.property_id = p.id
+    left join tot t on t.property_id = p.id
+    left join crawl cr on cr.property_id = p.id
+    where p.active
+    order by p.domain, (p.gsc_site_url is not null) desc, c.name
+  `);
+}
+
+export async function getSite(id: string) {
+  const rows = await q<{
+    id: string; domain: string; client: string | null; gsc_site_url: string | null;
+    ga4_property_id: string | null; gsc_end: string | null; ga4_end: string | null;
+  }>(`
+    select p.id, p.domain, c.name as client, p.gsc_site_url, p.ga4_property_id,
+      (select max(date)::text from gsc_site_daily where property_id = p.id) as gsc_end,
+      (select max(date)::text from ga4_daily where property_id = p.id) as ga4_end
+    from properties p left join clients c on c.id = p.client_id
+    where p.id = $1`, [id]);
+  return rows[0] ?? null;
+}
+
+export async function gscKpis(id: string, end: string | null): Promise<Kpis> {
+  if (!end) return { end, cur: EMPTY, prev: EMPTY };
+  const rows = await q<{ period: string; clicks: number; impressions: number; position: number | null }>(`
+    select case when date > $2::date - 28 then 'cur' else 'prev' end as period,
+      sum(clicks) as clicks, sum(impressions) as impressions,
+      sum(position * impressions) / nullif(sum(impressions), 0) as position
+    from gsc_site_daily
+    where property_id = $1 and date > $2::date - 56 and date <= $2::date
+    group by 1`, [id, end]);
+  const pick = (p: string): Totals => {
+    const r = rows.find((x) => x.period === p);
+    return r
+      ? { clicks: r.clicks, impressions: r.impressions, ctr: r.impressions ? r.clicks / r.impressions : null, position: r.position }
+      : EMPTY;
+  };
+  return { end, cur: pick("cur"), prev: pick("prev") };
+}
+
+export async function gscSeries(id: string, end: string | null, range: Range) {
+  if (!end) return [];
+  const weekly = range === "16m";
+  return q<{ x: string; clicks: number; impressions: number }>(`
+    select ${weekly ? "date_trunc('week', date)::date::text" : "date::text"} as x,
+      sum(clicks) as clicks, sum(impressions) as impressions
+    from gsc_site_daily
+    where property_id = $1 and date > $2::date - $3::int and date <= $2::date
+    group by 1 ${weekly ? "having count(distinct date) = 7" : ""} order by 1`, [id, end, RANGE_DAYS[range]]);
+}
+
+export async function topQueries(id: string, end: string | null, range: Range, limit = 15) {
+  if (!end) return [];
+  return q<{ query: string; clicks: number; impressions: number; ctr: number; position: number }>(`
+    select query, sum(clicks) as clicks, sum(impressions) as impressions,
+      sum(clicks)::numeric / nullif(sum(impressions), 0) as ctr,
+      sum(position * impressions) / nullif(sum(impressions), 0) as position
+    from gsc_query_daily
+    where property_id = $1 and date > $2::date - $3::int and date <= $2::date
+    group by query order by clicks desc, impressions desc limit $4`, [id, end, RANGE_DAYS[range], limit]);
+}
+
+export async function topPages(id: string, end: string | null, range: Range, limit = 15) {
+  if (!end) return [];
+  return q<{ page: string; clicks: number; impressions: number; ctr: number; position: number }>(`
+    select page, sum(clicks) as clicks, sum(impressions) as impressions,
+      sum(clicks)::numeric / nullif(sum(impressions), 0) as ctr,
+      sum(position * impressions) / nullif(sum(impressions), 0) as position
+    from gsc_page_totals_daily
+    where property_id = $1 and date > $2::date - $3::int and date <= $2::date
+    group by page order by clicks desc, impressions desc limit $4`, [id, end, RANGE_DAYS[range], limit]);
+}
+
+export async function opportunities(id: string) {
+  const [striking, lowCtr, cannibal] = await Promise.all([
+    q<{ query: string; page: string; clicks: number; impressions: number; avg_position: number }>(
+      `select query, page, clicks, impressions, avg_position from v_striking_distance
+       where property_id = $1 order by impressions desc limit 10`, [id]),
+    q<{ page: string; clicks: number; impressions: number; ctr: number; avg_position: number }>(
+      `select page, clicks, impressions, ctr, avg_position from v_low_ctr_pages
+       where property_id = $1 order by impressions desc limit 10`, [id]),
+    q<{ query: string; competing_pages: number; impressions: number; pages: string[] }>(
+      `select query, competing_pages, impressions, pages from v_cannibalization
+       where property_id = $1 order by impressions desc limit 10`, [id]),
+  ]);
+  return { striking, lowCtr, cannibal };
+}
+
+export async function crawlSummary(id: string) {
+  const [latest] = await q<{ id: number; finished_at: string; urls: number; issues: number }>(
+    `select id, finished_at::date::text as finished_at, urls, issues from v_crawl_latest where property_id = $1`, [id]);
+  if (!latest) return null;
+  const [trend, priority, changes] = await Promise.all([
+    q<{ issue: string; severity: string; current_count: number; previous_count: number }>(
+      `select issue, severity, current_count, previous_count from v_crawl_issue_trend where property_id = $1`, [id]),
+    q<{ url: string; issue: string; severity: string; detail: string | null; impressions_28d: number; clicks_28d: number }>(
+      `select url, issue, severity, detail, impressions_28d, clicks_28d from v_crawl_priority
+       where property_id = $1
+       order by case severity when 'high' then 0 when 'medium' then 1 else 2 end, impressions_28d desc
+       limit 25`, [id]),
+    q<{ change: string; n: number }>(
+      `select change, count(*) as n from v_crawl_issue_changes where property_id = $1 group by change`, [id]),
+  ]);
+  const [{ runs }] = await q<{ runs: number }>(
+    `select count(*) as runs from crawl_runs where property_id = $1 and status = 'ok'`, [id]);
+  return { latest, trend, priority, changes: runs > 1 ? changes : [], runs };
+}
+
+export async function ga4Organic(id: string, end: string | null, range: Range) {
+  if (!end) return null;
+  const [k] = await q<{ cur: number | null; prev: number | null; cur_key: number | null; prev_key: number | null }>(`
+    select
+      sum(sessions) filter (where date > $2::date - 28) as cur,
+      sum(sessions) filter (where date <= $2::date - 28) as prev,
+      sum(conversions) filter (where date > $2::date - 28) as cur_key,
+      sum(conversions) filter (where date <= $2::date - 28) as prev_key
+    from ga4_daily
+    where property_id = $1 and channel = 'Organic Search' and date > $2::date - 56 and date <= $2::date`, [id, end]);
+  const weekly = range === "16m";
+  const series = await q<{ x: string; sessions: number }>(`
+    select ${weekly ? "date_trunc('week', date)::date::text" : "date::text"} as x, sum(sessions) as sessions
+    from ga4_daily
+    where property_id = $1 and channel = 'Organic Search' and date > $2::date - $3::int and date <= $2::date
+    group by 1 order by 1`, [id, end, RANGE_DAYS[range]]);
+  return { ...k, series };
+}
+
+export type AuditRow = {
+  page: string; status: string; clicks_12m: number; impressions_12m: number; position_12m: number | null;
+  impressions_90d: number; impressions_prev_90d: number; last_seen: string | null;
+  shared_queries: number; overlapping_pages: number; status_code: number | null;
+  indexability_status: string | null; redirect_url: string | null; unique_inlinks: number | null;
+};
+
+// Returns null when migration 005 (v_content_audit) has not been applied yet.
+export async function contentAudit(id: string, limit = 60): Promise<AuditRow[] | null> {
+  try {
+    return await q<AuditRow>(`
+      select page, status, clicks_12m, impressions_12m, position_12m, impressions_90d, impressions_prev_90d,
+        last_seen::text as last_seen, shared_queries, overlapping_pages, status_code,
+        indexability_status, redirect_url, unique_inlinks
+      from v_content_audit where property_id = $1
+      order by impressions_12m desc limit $2`, [id, limit]);
+  } catch (e) {
+    if (e instanceof Error && /v_content_audit/.test(e.message)) return null;
+    throw e;
+  }
+}
