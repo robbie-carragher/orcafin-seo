@@ -3,8 +3,11 @@ import { notFound } from "next/navigation";
 import LineChart from "@/components/LineChart";
 import { Card, Kpi, RangeTabs, Severity } from "@/components/ui";
 import CoreWebVitals from "@/components/CoreWebVitals";
+import Leads from "@/components/Leads";
+import Backlinks from "@/components/Backlinks";
+import WorkLog from "@/components/WorkLog";
 import {
-  contentAudit, coreWebVitals, crawlSummary, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
+  backlinks, contentAudit, coreWebVitals, crawlSummary, leads, workLog, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
 } from "@/lib/queries";
 import { ISSUE_LABELS, SEVERITY_RANK, compact, int, longDate, pathOf, pct, pos } from "@/lib/format";
 
@@ -25,7 +28,7 @@ export default async function SitePage({
   if (!site) notFound();
   const end = site.gsc_end;
 
-  const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv] = await Promise.all([
+  const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv, leadData, links, work] = await Promise.all([
     gscKpis(id, end),
     gscSeries(id, end, range),
     topQueries(id, end, range),
@@ -35,6 +38,9 @@ export default async function SitePage({
     site.ga4_property_id ? ga4Organic(id, site.ga4_end, range) : Promise.resolve(null),
     contentAudit(id),
     coreWebVitals(id),
+    site.ga4_property_id ? leads(id, site.ga4_end) : Promise.resolve(null),
+    backlinks(id),
+    workLog(id),
   ]);
   const weekly = range === "16m";
   const crawlTrend = crawl
@@ -87,6 +93,8 @@ export default async function SitePage({
           <LineChart title="Organic sessions (GA4)" label="sessions" weekly={weekly} points={ga4.series.map((r) => ({ x: r.x, y: r.sessions }))} />
         </div>
       )}
+
+      <Leads data={leadData} />
 
       <h2>Opportunities, last 28 days</h2>
       <div className="grid-2">
@@ -165,6 +173,8 @@ export default async function SitePage({
 
       <CoreWebVitals data={cwv} />
 
+      <Backlinks data={links} />
+
       <h2>Content audit, last 12 months</h2>
       {audit === null ? (
         <p className="muted small">Run <code>db/migrations/005_content_audit.sql</code> in the Supabase SQL Editor to turn this on.</p>
@@ -196,6 +206,8 @@ export default async function SitePage({
           <p className="muted small">Status: Redirected, Error and Not indexable come from the latest crawl. Dropped: no impressions in 30 days. Decaying: last 90 days under half the 90 before. Growing: up 25% or more. Pages missing from the crawl show no inlinks.</p>
         </Card>
       )}
+
+      <WorkLog propertyId={id} data={work} />
 
       <h2>Top content, {RANGE_LABEL[range]}</h2>
       <div className="grid-2">

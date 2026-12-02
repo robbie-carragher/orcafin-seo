@@ -180,3 +180,14 @@ tr:last-child td { border-bottom: 0; }
 .cwv.good { color: var(--good-ink); }
 .cwv.needs-improvement { color: var(--serious); }
 .cwv.poor { color: var(--critical-ink); }
+
+/* Leads, backlinks, work log */
+.note { font-size: 12px; color: var(--text-secondary); margin: 4px 0 10px; padding: 6px 10px; border-left: 3px solid var(--border); background: var(--surface-2); border-radius: 4px; }
+.note.warn { border-left-color: var(--serious); color: var(--text-primary); }
+tr.row-suspect td { background: color-mix(in srgb, var(--serious) 8%, transparent); }
+.work-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.work-form input, .work-form select { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); }
+.work-form input[type="number"] { width: 72px; }
+.work-form .grow { flex: 1 1 240px; }
+.work-form button { font: inherit; font-size: 13px; padding: 5px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-primary); cursor: pointer; }
+.work-form button:hover { border-color: var(--accent); }

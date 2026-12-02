@@ -124,8 +124,11 @@ export async function opportunities(id: string) {
 }
 
 export async function crawlSummary(id: string) {
+  // issues counts only issues not covered by crawl_ignore (migration 009).
   const [latest] = await q<{ id: number; finished_at: string; urls: number; issues: number }>(
-    `select id, finished_at::date::text as finished_at, urls, issues from v_crawl_latest where property_id = $1`, [id]);
+    `select l.id, l.finished_at::date::text as finished_at, l.urls,
+       (select count(*) from v_crawl_issues_active i where i.run_id = l.id) as issues
+     from v_crawl_latest l where l.property_id = $1`, [id]);
   if (!latest) return null;
   const [trend, priority, changes] = await Promise.all([
     q<{ issue: string; severity: string; current_count: number; previous_count: number }>(
@@ -246,4 +249,97 @@ export async function coreWebVitals(id: string) {
   } catch {
     return null; // tables not created yet
   }
+}
+
+
+// Leads: GA4 key events by week, against sessions. A week with more events than sessions
+// is flagged as suspect (a tag firing on page load or on every click, not real enquiries).
+export type LeadWeek = { week: string; sessions: number; events: Record<string, number>; total: number; suspect: boolean };
+export async function leads(id: string, end: string | null, weeks = 16) {
+  if (!end) return null;
+  const rows = await q<{ week: string; event_name: string | null; n: number | null; sessions: number }>(`
+    with w as (
+      select generate_series(date_trunc('week', $2::date - ($3::int * 7 - 7)), date_trunc('week', $2::date), interval '7 days')::date as week
+    ), s as (
+      select date_trunc('week', date)::date as week, sum(sessions) as sessions
+      from ga4_daily where property_id = $1 and date <= $2::date group by 1
+    ), e as (
+      select date_trunc('week', date)::date as week, event_name, sum(event_count) as n
+      from ga4_events_daily where property_id = $1 and date <= $2::date group by 1, 2
+    )
+    select w.week::text as week, e.event_name, e.n, coalesce(s.sessions, 0) as sessions
+    from w left join s using (week) left join e using (week)
+    order by w.week desc, e.event_name`, [id, end, weeks]);
+  const names = [...new Set(rows.map((r) => r.event_name).filter((n): n is string => !!n))].sort();
+  const byWeek = new Map<string, LeadWeek>();
+  for (const r of rows) {
+    const w = byWeek.get(r.week) ?? { week: r.week, sessions: r.sessions, events: {}, total: 0, suspect: false };
+    if (r.event_name) {
+      w.events[r.event_name] = r.n ?? 0;
+      w.total += r.n ?? 0;
+    }
+    byWeek.set(r.week, w);
+  }
+  const weeksOut = [...byWeek.values()].map((w) => ({
+    ...w, suspect: Object.values(w.events).some((n) => n > w.sessions && n > 5),
+  }));
+  const [t] = await q<{ cur: number | null; prev: number | null }>(`
+    select sum(event_count) filter (where date > $2::date - 28) as cur,
+           sum(event_count) filter (where date <= $2::date - 28) as prev
+    from ga4_events_daily
+    where property_id = $1 and event_name = 'generate_lead' and date > $2::date - 56 and date <= $2::date`, [id, end]);
+  return { names, weeks: weeksOut, lead28: t?.cur ?? 0, leadPrev28: t?.prev ?? 0 };
+}
+
+// Backlinks: latest totals per provider and links first seen in the last 90 days, with spam signals.
+export type BacklinkRow = {
+  source_url: string; source_domain: string | null; target_url: string; anchor_text: string | null;
+  nofollow: boolean | null; source_domain_authority: number | null; source_spam_score: number | null;
+  first_seen: string | null; lost_at: string | null; provider: string; spam: boolean;
+};
+const SPAM_SQL = `(coalesce(b.source_spam_score, 0) >= 30
+  or b.source_url ~* '(website-list-[0-9]+|/dir/backlinks-for-seo|/all/[0-9]+/[0-9]+\\.html|pages\\.dev/)'
+  or b.anchor_text ~* '(backlinks?|outrank|domain authority|pbn|elearnning)')`;
+export async function backlinks(id: string) {
+  try {
+    const [metrics, recent, counts] = await Promise.all([
+      q<{ provider: string; as_of: string; domain_authority: number | null; linking_root_domains: number | null; external_backlinks: number | null }>(`
+        select distinct on (m.provider) m.provider, m.as_of::text as as_of, m.domain_authority,
+          m.linking_root_domains, m.external_backlinks
+        from backlink_metrics m join link_targets t on t.id = m.target_id
+        where t.property_id = $1 and not t.is_competitor
+        order by m.provider, m.as_of desc`, [id]),
+      q<BacklinkRow>(`
+        select b.source_url, b.source_domain, b.target_url, b.anchor_text, b.nofollow,
+          b.source_domain_authority, b.source_spam_score, b.first_seen::text as first_seen,
+          b.lost_at::text as lost_at, b.provider, ${SPAM_SQL} as spam
+        from backlinks b join link_targets t on t.id = b.target_id
+        where t.property_id = $1 and not t.is_competitor and b.first_seen > current_date - 90
+        order by b.first_seen desc, b.source_domain_authority desc nulls last
+        limit 40`, [id]),
+      q<{ total: number; spam: number; lost: number; new90: number; spam90: number }>(`
+        select count(*) as total, count(*) filter (where ${SPAM_SQL}) as spam,
+          count(*) filter (where b.lost_at is not null) as lost,
+          count(*) filter (where b.first_seen > current_date - 90) as new90,
+          count(*) filter (where b.first_seen > current_date - 90 and ${SPAM_SQL}) as spam90
+        from backlinks b join link_targets t on t.id = b.target_id
+        where t.property_id = $1 and not t.is_competitor`, [id]),
+    ]);
+    return { metrics, recent, counts: counts[0] };
+  } catch {
+    return null;
+  }
+}
+
+export type WorkRow = { id: number; done_on: string; category: string; page: string | null; description: string; hours: number | null };
+export async function workLog(id: string, limit = 30) {
+  const [rows, [tot]] = await Promise.all([
+    q<WorkRow>(`
+      select id, done_on::text as done_on, category, page, description, hours
+      from work_log where property_id = $1 order by done_on desc, id desc limit $2`, [id, limit]),
+    q<{ month_hours: number | null; month_items: number }>(`
+      select sum(hours) as month_hours, count(*) as month_items
+      from work_log where property_id = $1 and done_on >= date_trunc('month', current_date)`, [id]),
+  ]);
+  return { rows, monthHours: tot?.month_hours ?? 0, monthItems: tot?.month_items ?? 0 };
 }
