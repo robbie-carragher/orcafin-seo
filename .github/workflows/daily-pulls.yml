@@ -1,0 +1,36 @@
+# Daily Search Console + GA4 pulls, run on GitHub's servers so they don't depend on the Mac.
+# Times are UTC: 13:15 UTC = 5:15 AM Pacific in winter (6:15 AM in summer).
+# GitHub can start scheduled runs a few minutes late. Run by hand from the Actions tab
+# (Daily pulls > Run workflow) any time.
+name: Daily pulls
+
+on:
+  schedule:
+    - cron: "15 13 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-pulls
+  cancel-in-progress: false
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Search Console
+        run: python -m workers.gsc_ingest
+      - name: GA4
+        if: always()   # run even if the Search Console step failed
+        run: python -m workers.ga4_ingest

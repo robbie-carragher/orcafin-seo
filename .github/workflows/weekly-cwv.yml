@@ -1,0 +1,31 @@
+# Weekly Core Web Vitals (CrUX + PageSpeed Insights), Mondays.
+# 13:45 UTC = 5:45 AM Pacific in winter.
+name: Weekly Core Web Vitals
+
+on:
+  schedule:
+    - cron: "45 13 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: weekly-cwv
+  cancel-in-progress: false
+
+jobs:
+  cwv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}
+      # config.py only needs these for Google sign-in; cwv_ingest does not use them.
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Core Web Vitals
+        run: python -m workers.cwv_ingest
