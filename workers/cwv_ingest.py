@@ -2,6 +2,7 @@
 
 Weekly:  python -m workers.cwv_ingest
 Options: --domain artonetranslations.com   only one site
+         --runs 3                          PageSpeed runs per page, median kept (default 3)
          --pages 8                         how many pages to test per site (default 8)
          --no-psi                          CrUX only (fast)
 
@@ -107,27 +108,90 @@ def crux(key: str, origin: str | None = None, url: str | None = None, form_facto
 
 # PageSpeed Insights ------------------------------------------------------------
 
+def _nodes(obj, out: list, limit: int = 5) -> None:
+    """Collect page elements (type 'node') from a Lighthouse details tree."""
+    if len(out) >= limit:
+        return
+    if isinstance(obj, dict):
+        if obj.get("type") == "node" and (obj.get("snippet") or obj.get("selector")):
+            label = obj.get("nodeLabel") or ""
+            snip = (obj.get("snippet") or obj.get("selector") or "")[:200]
+            item = f"{label[:80]} | {snip}" if label else snip
+            if item not in out:
+                out.append(item)
+            return
+        for v in obj.values():
+            _nodes(v, out, limit)
+    elif isinstance(obj, list):
+        for v in obj:
+            _nodes(v, out, limit)
+
+
 def parse_psi(resp: dict) -> dict:
     lh = resp["lighthouseResult"]
     a = lh.get("audits", {})
     val = lambda k: (a.get(k) or {}).get("numericValue")
+    perf = lh.get("categories", {}).get("performance") or {}
+
+    # Failing performance audits and insights (not the metric scores themselves), biggest savings first.
+    issues = []
+    for ref in perf.get("auditRefs", []):
+        if ref.get("group") in ("metrics", "hidden"):
+            continue
+        au = a.get(ref.get("id")) or {}
+        score, mode = au.get("score"), au.get("scoreDisplayMode")
+        if mode in ("notApplicable", "manual", "informative", "error") or score is None or score >= 0.9:
+            continue
+        savings = au.get("metricSavings") or {}
+        ms = (au.get("details") or {}).get("overallSavingsMs") or max(
+            [v for k, v in savings.items() if k in ("LCP", "FCP") and isinstance(v, (int, float))] or [0])
+        kb = (au.get("details") or {}).get("overallSavingsBytes")
+        issues.append({
+            "id": ref.get("id"), "title": au.get("title"), "display": au.get("displayValue"),
+            "score": score, "ms": round(ms) if ms else None, "kb": round(kb / 1024) if kb else None,
+            "cls": savings.get("CLS"), "metrics": sorted(k for k, v in savings.items() if v),
+        })
+    issues.sort(key=lambda i: (-(i["ms"] or 0), -(i["cls"] or 0), -(i["kb"] or 0)))
+
+    lcp_nodes: list = []
+    for k in ("largest-contentful-paint-element", "lcp-breakdown-insight", "lcp-discovery-insight"):
+        _nodes((a.get(k) or {}).get("details"), lcp_nodes, 1)
+    cls_nodes: list = []
+    for k in ("layout-shifts", "cls-culprits-insight", "layout-shift-elements"):
+        _nodes((a.get(k) or {}).get("details"), cls_nodes, 5)
+
     return {
-        "performance": (lh.get("categories", {}).get("performance") or {}).get("score"),
+        "performance": perf.get("score"),
         "lcp_ms": val("largest-contentful-paint"),
         "cls": val("cumulative-layout-shift"),
         "tbt_ms": val("total-blocking-time"),
         "fcp_ms": val("first-contentful-paint"),
         "speed_index_ms": val("speed-index"),
+        "lcp_element": lcp_nodes[0] if lcp_nodes else None,
+        "cls_culprits": cls_nodes or None,
+        "audits": issues[:12] or None,
     }
 
 
-def psi(key: str, url: str, strategy: str) -> dict:
+EMPTY_PSI = {"performance": None, "lcp_ms": None, "cls": None, "tbt_ms": None, "fcp_ms": None,
+             "speed_index_ms": None, "lcp_element": None, "cls_culprits": None, "audits": None}
+
+
+def psi_once(key: str, url: str, strategy: str) -> dict:
     qs = urllib.parse.urlencode({"url": url, "strategy": strategy, "category": "performance"})
     try:
         return {**parse_psi(_request(f"{PSI_URL}?{qs}", key, timeout=150)), "error": None}
-    except Exception as e:  # one slow or failing page should not stop the run
-        return {"performance": None, "lcp_ms": None, "cls": None, "tbt_ms": None,
-                "fcp_ms": None, "speed_index_ms": None, "error": str(e)[:1000]}
+    except Exception as e:  # one slow or failing test should not stop the run
+        return {**EMPTY_PSI, "error": _short(str(e))[:1000]}
+
+
+def median_run(results: list[dict]) -> dict:
+    """Keep the run with the median performance score; lab scores swing run to run."""
+    ok = sorted((r for r in results if r["performance"] is not None), key=lambda r: r["performance"])
+    if not ok:
+        return {**results[0], "runs": 0, "perf_min": None, "perf_max": None}
+    mid = ok[(len(ok) - 1) // 2]
+    return {**mid, "runs": len(ok), "perf_min": ok[0]["performance"], "perf_max": ok[-1]["performance"]}
 
 
 # Sites and pages -----------------------------------------------------------------
@@ -164,7 +228,7 @@ def pick_pages(conn, prop_id, origin: str, limit: int) -> list[str]:
     return out[:limit]
 
 
-def ingest_site(conn, key, prop_id, domain, gsc_site_url, n_pages, run_psi) -> int:
+def ingest_site(conn, key, prop_id, domain, gsc_site_url, n_pages, run_psi, n_runs=3):
     origin = origin_of(domain, gsc_site_url)
     pages = pick_pages(conn, prop_id, origin, n_pages)
     rows = 0
@@ -218,24 +282,33 @@ def ingest_site(conn, key, prop_id, domain, gsc_site_url, n_pages, run_psi) -> i
         print(f"   {crux_error}")
 
     if run_psi:
-        jobs = [(u, s) for u in pages for s in ("mobile", "desktop")]
+        jobs = [(u, st) for u in pages for st in ("mobile", "desktop")]
+        calls = [(u, st) for (u, st) in jobs for _ in range(n_runs)]
         with ThreadPoolExecutor(PSI_WORKERS) as ex:
-            results = list(ex.map(lambda j: psi(key, *j), jobs))
+            raw = list(ex.map(lambda j: psi_once(key, *j), calls))
+        results = [median_run(raw[i * n_runs:(i + 1) * n_runs]) for i in range(len(jobs))]
         errors = 0
         for (url, strategy), r in zip(jobs, results):
             conn.execute("""
                 insert into psi_runs (property_id, run_on, url, strategy, performance, lcp_ms, cls,
-                  tbt_ms, fcp_ms, speed_index_ms, error)
-                values (%s, current_date, %s,%s,%s,%s,%s,%s,%s,%s,%s)
+                  tbt_ms, fcp_ms, speed_index_ms, error, runs, perf_min, perf_max, lcp_element,
+                  cls_culprits, audits)
+                values (%s, current_date, %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 on conflict (property_id, run_on, url, strategy) do update set
                   performance = excluded.performance, lcp_ms = excluded.lcp_ms, cls = excluded.cls,
                   tbt_ms = excluded.tbt_ms, fcp_ms = excluded.fcp_ms,
-                  speed_index_ms = excluded.speed_index_ms, error = excluded.error, fetched_at = now()""",
+                  speed_index_ms = excluded.speed_index_ms, error = excluded.error,
+                  runs = excluded.runs, perf_min = excluded.perf_min, perf_max = excluded.perf_max,
+                  lcp_element = excluded.lcp_element, cls_culprits = excluded.cls_culprits,
+                  audits = excluded.audits, fetched_at = now()""",
                 (prop_id, url, strategy, r["performance"], r["lcp_ms"], r["cls"], r["tbt_ms"],
-                 r["fcp_ms"], r["speed_index_ms"], r["error"]))
+                 r["fcp_ms"], r["speed_index_ms"], r["error"] if not r["runs"] else None, r["runs"],
+                 r["perf_min"], r["perf_max"], r["lcp_element"],
+                 json.dumps(r["cls_culprits"]) if r["cls_culprits"] else None,
+                 json.dumps(r["audits"]) if r["audits"] else None))
             rows += 1
-            errors += r["error"] is not None
-        print(f"   PageSpeed: {len(jobs) - errors}/{len(jobs)} tests ok")
+            errors += not r["runs"]
+        print(f"   PageSpeed: {len(jobs) - errors}/{len(jobs)} pages ok ({n_runs} runs each, median kept)")
         if errors == len(jobs):
             raise RuntimeError("Every PageSpeed test failed: " + _short(results[0]["error"] or "")
                                + (f" | {crux_error}" if crux_error else ""))
@@ -247,6 +320,7 @@ def main() -> None:
     ap.add_argument("--domain", help="Only this site, e.g. artonetranslations.com")
     ap.add_argument("--pages", type=int, default=8, help="Pages to test per site (default 8)")
     ap.add_argument("--no-psi", action="store_true", help="Skip PageSpeed lab tests")
+    ap.add_argument("--runs", type=int, default=3, help="PageSpeed runs per page; the median is kept (default 3)")
     args = ap.parse_args()
     key = require("PAGESPEED_API_KEY")
 
@@ -262,7 +336,7 @@ def main() -> None:
             started = datetime.now(timezone.utc)
             print(f"-> {domain}")
             try:
-                rows, warning = ingest_site(conn, key, prop_id, domain, gsc_site_url, args.pages, not args.no_psi)
+                rows, warning = ingest_site(conn, key, prop_id, domain, gsc_site_url, args.pages, not args.no_psi, max(1, args.runs))
                 # Partial success (PageSpeed saved, CrUX failed) is kept but logged as an error,
                 # so the Schedule page flags it.
                 status, err = ("error", warning) if warning else ("ok", None)

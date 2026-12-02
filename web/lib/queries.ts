@@ -214,9 +214,15 @@ export type CwvField = {
   lcp_p75_ms: number | null; inp_p75_ms: number | null; cls_p75: number | null; ttfb_p75_ms: number | null;
   lcp_rating: string | null; inp_rating: string | null; cls_rating: string | null; passes: boolean | null;
 };
+export type PsiAudit = {
+  id: string; title: string; display: string | null; score: number | null;
+  ms: number | null; kb: number | null; cls: number | null; metrics: string[];
+};
 export type PsiRow = {
   url: string; run_on: string;
   m_perf: number | null; m_lcp: number | null; m_cls: number | null; m_tbt: number | null; m_err: string | null;
+  m_runs: number | null; m_min: number | null; m_max: number | null;
+  m_lcp_el: string | null; m_cls_culprits: string[] | null; m_audits: PsiAudit[] | null;
   d_perf: number | null; d_lcp: number | null; d_err: string | null;
 };
 
@@ -237,6 +243,12 @@ export async function coreWebVitals(id: string) {
           max(r.cls)         filter (where strategy = 'mobile')  as m_cls,
           max(r.tbt_ms)      filter (where strategy = 'mobile')  as m_tbt,
           max(r.error)       filter (where strategy = 'mobile')  as m_err,
+          max(r.runs)        filter (where strategy = 'mobile')  as m_runs,
+          max(r.perf_min)    filter (where strategy = 'mobile')  as m_min,
+          max(r.perf_max)    filter (where strategy = 'mobile')  as m_max,
+          max(r.lcp_element) filter (where strategy = 'mobile')  as m_lcp_el,
+          (array_agg(r.cls_culprits) filter (where strategy = 'mobile'))[1] as m_cls_culprits,
+          (array_agg(r.audits)       filter (where strategy = 'mobile'))[1] as m_audits,
           max(r.performance) filter (where strategy = 'desktop') as d_perf,
           max(r.lcp_ms)      filter (where strategy = 'desktop') as d_lcp,
           max(r.error)       filter (where strategy = 'desktop') as d_err

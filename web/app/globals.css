@@ -191,3 +191,13 @@ tr.row-suspect td { background: color-mix(in srgb, var(--serious) 8%, transparen
 .work-form .grow { flex: 1 1 240px; }
 .work-form button { font: inherit; font-size: 13px; padding: 5px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-primary); cursor: pointer; }
 .work-form button:hover { border-color: var(--accent); }
+
+/* PageSpeed diagnosis */
+.diag { margin-top: 4px; font-size: 12px; }
+.diag summary { cursor: pointer; color: var(--accent); }
+.diag ul { margin: 6px 0 6px 16px; padding: 0; }
+.diag li { margin: 2px 0; }
+.diag p { margin: 6px 0; }
+.diag code { font-size: 11px; overflow-wrap: anywhere; }
+.diag-save { color: var(--text-secondary); font-weight: 600; }
+.diag-metric { color: var(--text-muted); }
