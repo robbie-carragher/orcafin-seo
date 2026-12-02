@@ -161,3 +161,16 @@ tr:last-child td { border-bottom: 0; }
 .button { padding: 9px 14px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .button:disabled { opacity: 0.6; cursor: default; }
 .login-error { color: var(--critical-ink); font-size: 13px; margin: 0; }
+
+/* Schedule page */
+.topnav { display: flex; gap: 14px; font-size: 13px; }
+.job-state { font-size: 12px; font-weight: 600; white-space: nowrap; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
+.job-state.failed, .job-state.overdue { border-color: var(--critical); color: var(--critical-ink); }
+.job-state.never { border-style: dashed; color: var(--text-muted); }
+.job-state.due { border-color: var(--serious); }
+.job-state.ok { border-color: var(--good); color: var(--good-ink); }
+.cell-sub.err { color: var(--critical-ink); }
+.done-form { display: flex; gap: 6px; align-items: center; }
+.done-form input[type="text"] { font: inherit; font-size: 12px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); width: 140px; }
+.done-form button { font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-primary); cursor: pointer; white-space: nowrap; }
+.done-form button:hover { border-color: var(--accent); }

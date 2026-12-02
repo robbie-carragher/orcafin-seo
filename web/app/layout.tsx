@@ -16,7 +16,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body suppressHydrationWarning>
         <header className="topbar">
           <Link href="/" className="brand">Orcafin SEO</Link>
-          <span className="muted small">Search Console · GA4 · Screaming Frog</span>
+          <nav className="topnav" aria-label="Main">
+            <Link href="/">Clients</Link>
+            <Link href="/schedule">Schedule</Link>
+          </nav>
           <SignOut />
         </header>
         <main className="wrap">{children}</main>

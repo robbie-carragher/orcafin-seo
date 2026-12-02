@@ -52,6 +52,7 @@ export default async function SitePage({
             Search Console data through {longDate(end)}
             {site.ga4_property_id ? ` · GA4 through ${longDate(site.ga4_end)}` : " · GA4 not linked"}
             {crawl ? ` · Last crawl ${longDate(crawl.latest.finished_at)}` : " · Not crawled yet"}
+            {" · "}<Link href={`/schedule?site=${id}`}>Schedule</Link>
           </div>
         </div>
         <RangeTabs base={`/p/${id}`} range={range} />
