@@ -283,10 +283,14 @@ def ingest_site(conn, key, prop_id, domain, gsc_site_url, n_pages, run_psi, n_ru
 
     if run_psi:
         jobs = [(u, st) for u in pages for st in ("mobile", "desktop")]
-        calls = [(u, st) for (u, st) in jobs for _ in range(n_runs)]
+        # Rounds: every page once, then every page again. Google reuses a recent result for the
+        # same page, so repeat runs of one page are spread across the whole job, not back to back.
+        raw: list[list[dict]] = [[] for _ in jobs]
         with ThreadPoolExecutor(PSI_WORKERS) as ex:
-            raw = list(ex.map(lambda j: psi_once(key, *j), calls))
-        results = [median_run(raw[i * n_runs:(i + 1) * n_runs]) for i in range(len(jobs))]
+            for _ in range(n_runs):
+                for i, r in enumerate(ex.map(lambda j: psi_once(key, *j), jobs)):
+                    raw[i].append(r)
+        results = [median_run(rs) for rs in raw]
         errors = 0
         for (url, strategy), r in zip(jobs, results):
             conn.execute("""
