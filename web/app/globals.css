@@ -174,3 +174,9 @@ tr:last-child td { border-bottom: 0; }
 .done-form input[type="text"] { font: inherit; font-size: 12px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); width: 140px; }
 .done-form button { font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-primary); cursor: pointer; white-space: nowrap; }
 .done-form button:hover { border-color: var(--accent); }
+
+/* Core Web Vitals */
+.cwv { font-variant-numeric: tabular-nums; font-weight: 600; }
+.cwv.good { color: var(--good-ink); }
+.cwv.needs-improvement { color: var(--serious); }
+.cwv.poor { color: var(--critical-ink); }

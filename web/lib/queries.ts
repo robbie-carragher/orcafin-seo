@@ -205,3 +205,45 @@ export async function listJobs(propertyId?: string) {
       case state when 'failed' then 0 when 'overdue' then 1 when 'never' then 2 when 'due' then 3 else 4 end,
       client nulls last, domain, next_due nulls first, task`, [propertyId ?? null]);
 }
+
+export type CwvField = {
+  scope: "origin" | "url"; url: string; form_factor: "ALL" | "PHONE" | "DESKTOP"; as_of: string;
+  lcp_p75_ms: number | null; inp_p75_ms: number | null; cls_p75: number | null; ttfb_p75_ms: number | null;
+  lcp_rating: string | null; inp_rating: string | null; cls_rating: string | null; passes: boolean | null;
+};
+export type PsiRow = {
+  url: string; run_on: string;
+  m_perf: number | null; m_lcp: number | null; m_cls: number | null; m_tbt: number | null; m_err: string | null;
+  d_perf: number | null; d_lcp: number | null; d_err: string | null;
+};
+
+// Core Web Vitals: latest CrUX field data and the latest PageSpeed lab run per page (migration 008).
+export async function coreWebVitals(id: string) {
+  try {
+    const [field, lab] = await Promise.all([
+      q<CwvField>(`
+        select scope, url, form_factor, as_of::text as as_of, lcp_p75_ms, inp_p75_ms, cls_p75, ttfb_p75_ms,
+          lcp_rating, inp_rating, cls_rating, passes
+        from v_cwv_latest where property_id = $1
+        order by scope, url, case form_factor when 'ALL' then 0 when 'PHONE' then 1 else 2 end`, [id]),
+      q<PsiRow>(`
+        with last as (select max(run_on) as d from psi_runs where property_id = $1)
+        select r.url, r.run_on::text as run_on,
+          max(r.performance) filter (where strategy = 'mobile')  as m_perf,
+          max(r.lcp_ms)      filter (where strategy = 'mobile')  as m_lcp,
+          max(r.cls)         filter (where strategy = 'mobile')  as m_cls,
+          max(r.tbt_ms)      filter (where strategy = 'mobile')  as m_tbt,
+          max(r.error)       filter (where strategy = 'mobile')  as m_err,
+          max(r.performance) filter (where strategy = 'desktop') as d_perf,
+          max(r.lcp_ms)      filter (where strategy = 'desktop') as d_lcp,
+          max(r.error)       filter (where strategy = 'desktop') as d_err
+        from psi_runs r, last
+        where r.property_id = $1 and r.run_on = last.d
+        group by r.url, r.run_on
+        order by m_perf asc nulls last, r.url`, [id]),
+    ]);
+    return { field, lab };
+  } catch {
+    return null; // tables not created yet
+  }
+}

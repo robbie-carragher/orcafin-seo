@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import LineChart from "@/components/LineChart";
 import { Card, Kpi, RangeTabs, Severity } from "@/components/ui";
+import CoreWebVitals from "@/components/CoreWebVitals";
 import {
-  contentAudit, crawlSummary, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
+  contentAudit, coreWebVitals, crawlSummary, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
 } from "@/lib/queries";
 import { ISSUE_LABELS, SEVERITY_RANK, compact, int, longDate, pathOf, pct, pos } from "@/lib/format";
 
@@ -24,7 +25,7 @@ export default async function SitePage({
   if (!site) notFound();
   const end = site.gsc_end;
 
-  const [kpis, series, queries, pages, opp, crawl, ga4, audit] = await Promise.all([
+  const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv] = await Promise.all([
     gscKpis(id, end),
     gscSeries(id, end, range),
     topQueries(id, end, range),
@@ -33,6 +34,7 @@ export default async function SitePage({
     crawlSummary(id),
     site.ga4_property_id ? ga4Organic(id, site.ga4_end, range) : Promise.resolve(null),
     contentAudit(id),
+    coreWebVitals(id),
   ]);
   const weekly = range === "16m";
   const crawlTrend = crawl
@@ -160,6 +162,8 @@ export default async function SitePage({
           </Card>
         </>
       )}
+
+      <CoreWebVitals data={cwv} />
 
       <h2>Content audit, last 12 months</h2>
       {audit === null ? (
