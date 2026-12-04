@@ -6,10 +6,11 @@ import { Card, Kpi, RangeTabs, Severity } from "@/components/ui";
 import CoreWebVitals from "@/components/CoreWebVitals";
 import Leads from "@/components/Leads";
 import Backlinks from "@/components/Backlinks";
+import Bing from "@/components/Bing";
 import WorkLog from "@/components/WorkLog";
 import PageChanges from "@/components/PageChanges";
 import {
-  backlinks, contentAudit, coreWebVitals, crawlSummary, leads, pageChecks, workLog, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
+  backlinks, bing, contentAudit, coreWebVitals, crawlSummary, leads, pageChecks, workLog, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
 } from "@/lib/queries";
 import { ISSUE_LABELS, SEVERITY_RANK, compact, int, longDate, pathOf, pct, pos } from "@/lib/format";
 
@@ -33,7 +34,7 @@ export default async function SitePage({
   const isClient = !v.admin;
   const end = site.gsc_end;
 
-  const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv, leadData, links, work, pchecks] = await Promise.all([
+  const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv, leadData, links, work, pchecks, bingData] = await Promise.all([
     gscKpis(id, end),
     gscSeries(id, end, range),
     topQueries(id, end, range),
@@ -47,6 +48,7 @@ export default async function SitePage({
     backlinks(id),
     workLog(id),
     pageChecks(id),
+    bing(id),
   ]);
   const weekly = range === "16m";
   const crawlTrend = crawl
@@ -182,6 +184,8 @@ export default async function SitePage({
       <CoreWebVitals data={cwv} />
 
       <Backlinks data={links} />
+
+      <Bing data={bingData} />
 
       <h2>Content audit, last 12 months</h2>
       {audit === null ? (

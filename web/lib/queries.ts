@@ -387,3 +387,68 @@ export async function pageChecks(id: string, days = 30) {
     return null; // migration 012 not applied
   }
 }
+
+// Bing Webmaster Tools: search performance from the API (edge function bing-performance)
+// and AI Performance (Copilot citations) loaded monthly from the BWT interface.
+export type BingData = {
+  totals: { clicks: number; impressions: number; prev_clicks: number; prev_impressions: number; end: string | null };
+  series: { x: string; clicks: number; impressions: number }[];
+  queries: { query: string; clicks: number; impressions: number; position: number | null }[];
+  ai: {
+    series: { x: string; citations: number }[];
+    total: number;
+    period: { start: string; end: string } | null;
+    pages: { page: string; citations: number }[];
+    grounding: { query: string; intent: string | null; topic: string | null; citations: number; citation_share: number | null }[];
+  };
+};
+
+export async function bing(id: string): Promise<BingData | null> {
+  try {
+    const [tot, series, queries, aiSeries, period] = await Promise.all([
+      q<BingData["totals"]>(`
+        with e as (select max(date) as end from bing_site_daily where property_id = $1)
+        select coalesce(sum(clicks) filter (where date > e.end - 28), 0) as clicks,
+          coalesce(sum(impressions) filter (where date > e.end - 28), 0) as impressions,
+          coalesce(sum(clicks) filter (where date <= e.end - 28 and date > e.end - 56), 0) as prev_clicks,
+          coalesce(sum(impressions) filter (where date <= e.end - 28 and date > e.end - 56), 0) as prev_impressions,
+          e.end::text as end
+        from e left join bing_site_daily d on d.property_id = $1
+        group by e.end`, [id]),
+      q<BingData["series"][number]>(`
+        select date::text as x, clicks, impressions from bing_site_daily
+        where property_id = $1 and date > (select max(date) from bing_site_daily where property_id = $1) - 90
+        order by date`, [id]),
+      q<BingData["queries"][number]>(`
+        select query, sum(clicks) as clicks, sum(impressions) as impressions,
+          sum(avg_impression_position * impressions) / nullif(sum(impressions), 0) as position
+        from bing_query_weekly
+        where property_id = $1 and week_date > (select max(week_date) from bing_query_weekly where property_id = $1) - 28
+        group by query order by clicks desc, impressions desc limit 15`, [id]),
+      q<BingData["ai"]["series"][number]>(`
+        select date::text as x, citations from bing_ai_citations_daily
+        where property_id = $1 order by date`, [id]),
+      q<{ start: string; end: string }>(`
+        select period_start::text as start, period_end::text as end from bing_ai_cited_pages
+        where property_id = $1 order by period_end desc, period_start limit 1`, [id]),
+    ]);
+    const p = period[0] ?? null;
+    const [pages, grounding] = p ? await Promise.all([
+      q<BingData["ai"]["pages"][number]>(`
+        select page, citations from bing_ai_cited_pages
+        where property_id = $1 and period_start = $2 and period_end = $3 order by citations desc`, [id, p.start, p.end]),
+      q<BingData["ai"]["grounding"][number]>(`
+        select query, intent, topic, citations, citation_share from bing_ai_grounding_queries
+        where property_id = $1 and period_start = $2 and period_end = $3 order by citations desc`, [id, p.start, p.end]),
+    ]) : [[], []];
+    const t = tot[0];
+    if (!t?.end && aiSeries.length === 0) return null;
+    return {
+      totals: t ?? { clicks: 0, impressions: 0, prev_clicks: 0, prev_impressions: 0, end: null },
+      series, queries,
+      ai: { series: aiSeries, total: aiSeries.reduce((s, r) => s + r.citations, 0), period: p, pages, grounding },
+    };
+  } catch {
+    return null;
+  }
+}

@@ -1,4 +1,4 @@
-# Daily Search Console + GA4 pulls, run on GitHub's servers so they don't depend on the Mac.
+# Daily Search Console + GA4 + Bing pulls, run on GitHub's servers so they don't depend on the Mac.
 # Times are UTC: 13:15 UTC = 5:15 AM Pacific in winter (6:15 AM in summer).
 # GitHub can start scheduled runs a few minutes late. Run by hand from the Actions tab
 # (Daily pulls > Run workflow) any time.
@@ -37,6 +37,18 @@ jobs:
       - name: Key page check
         if: always()
         run: python -m workers.page_check
+      - name: Bing Webmaster (performance + backlinks)
+        if: always()
+        env:
+          SUPABASE_FUNCTIONS_URL: https://glhoblgwbfnflaikgmjo.supabase.co/functions/v1
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          for fn in bing-performance bing-backlinks; do
+            echo "== $fn"
+            curl -sS --fail-with-body -m 300 -X POST "$SUPABASE_FUNCTIONS_URL/$fn" \
+              -H "Authorization: Bearer $SUPABASE_ANON_KEY" -H "Content-Type: application/json" -d '{}'
+            echo
+          done
       - name: ClickUp tasks
         if: always()
         env:
