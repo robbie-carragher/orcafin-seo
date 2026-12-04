@@ -187,13 +187,13 @@ export async function contentAudit(id: string, limit = 60): Promise<AuditRow[] |
   }
 }
 
-export type JobState = "never" | "failed" | "overdue" | "due" | "ok";
+export type JobState = "never" | "failed" | "overdue" | "due" | "upcoming" | "ok";
 export type JobRow = {
   id: number; property_id: string; domain: string; client: string | null;
   slug: string; task: string; lane: string; cadence: string; owner: string;
   run_source: string; notes: string | null;
   last_run_at: string | null; last_status: string | null; last_note: string | null;
-  next_due: string | null; state: JobState;
+  next_due: string | null; state: JobState; due_day: number | null;
 };
 
 // Every active job with its last run and state (from v_job_status, migration 007).
@@ -201,11 +201,11 @@ export async function listJobs(propertyId?: string) {
   return q<JobRow>(`
     select id, property_id, domain, client, slug, task, lane, cadence::text as cadence, owner,
       run_source, notes, last_run_at::date::text as last_run_at, last_status, last_note,
-      next_due::date::text as next_due, state
+      next_due::date::text as next_due, state, due_day
     from v_job_status
     where ($1::uuid is null or property_id = $1::uuid)
     order by
-      case state when 'failed' then 0 when 'overdue' then 1 when 'never' then 2 when 'due' then 3 else 4 end,
+      case state when 'failed' then 0 when 'overdue' then 1 when 'never' then 2 when 'due' then 3 when 'upcoming' then 4 else 5 end,
       client nulls last, domain, next_due nulls first, task`, [propertyId ?? null]);
 }
 

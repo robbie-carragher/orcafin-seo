@@ -201,3 +201,5 @@ tr.row-suspect td { background: color-mix(in srgb, var(--serious) 8%, transparen
 .diag code { font-size: 11px; overflow-wrap: anywhere; }
 .diag-save { color: var(--text-secondary); font-weight: 600; }
 .diag-metric { color: var(--text-muted); }
+
+.job-state.upcoming { color: var(--text-secondary); }

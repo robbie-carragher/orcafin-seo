@@ -10,6 +10,7 @@ const STATE_LABEL: Record<JobState, string> = {
   overdue: "Overdue",
   never: "Never run",
   due: "Due",
+  upcoming: "Upcoming",
   ok: "Done",
 };
 
@@ -20,7 +21,13 @@ const LANE_LABEL: Record<string, string> = {
   manual: "Manual",
 };
 
-function cadenceLabel(c: string) {
+function ordinal(n: number) {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  return `${n}${s}`;
+}
+
+function cadenceLabel(c: string, dueDay?: number | null) {
+  if (dueDay) return dueDay >= 31 ? "Monthly, last day" : `Monthly, on the ${ordinal(dueDay)}`;
   if (c === "1 day") return "Daily";
   if (c === "7 days") return "Weekly";
   if (c === "1 mon") return "Monthly";
@@ -80,7 +87,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                     </td>
                     <td><Link href={`/p/${j.property_id}`}>{j.domain}</Link></td>
                     <td className="small">{LANE_LABEL[j.lane] ?? j.lane}</td>
-                    <td className="small">{cadenceLabel(j.cadence)}</td>
+                    <td className="small">{cadenceLabel(j.cadence, j.due_day)}</td>
                     <td className="num">{longDate(j.last_run_at)}</td>
                     <td className="num">{longDate(j.next_due)}</td>
                     <td>
