@@ -7,8 +7,9 @@ import CoreWebVitals from "@/components/CoreWebVitals";
 import Leads from "@/components/Leads";
 import Backlinks from "@/components/Backlinks";
 import WorkLog from "@/components/WorkLog";
+import PageChanges from "@/components/PageChanges";
 import {
-  backlinks, contentAudit, coreWebVitals, crawlSummary, leads, workLog, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
+  backlinks, contentAudit, coreWebVitals, crawlSummary, leads, pageChecks, workLog, ga4Organic, getSite, gscKpis, gscSeries, opportunities, topPages, topQueries, type Range,
 } from "@/lib/queries";
 import { ISSUE_LABELS, SEVERITY_RANK, compact, int, longDate, pathOf, pct, pos } from "@/lib/format";
 
@@ -32,7 +33,7 @@ export default async function SitePage({
   const isClient = !v.admin;
   const end = site.gsc_end;
 
-  const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv, leadData, links, work] = await Promise.all([
+  const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv, leadData, links, work, pchecks] = await Promise.all([
     gscKpis(id, end),
     gscSeries(id, end, range),
     topQueries(id, end, range),
@@ -45,6 +46,7 @@ export default async function SitePage({
     site.ga4_property_id ? leads(id, site.ga4_end) : Promise.resolve(null),
     backlinks(id),
     workLog(id),
+    pageChecks(id),
   ]);
   const weekly = range === "16m";
   const crawlTrend = crawl
@@ -174,6 +176,8 @@ export default async function SitePage({
           </Card>
         </>
       )}
+
+      <PageChanges data={pchecks} />
 
       <CoreWebVitals data={cwv} />
 

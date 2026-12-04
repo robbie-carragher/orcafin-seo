@@ -34,3 +34,12 @@ jobs:
       - name: GA4
         if: always()   # run even if the Search Console step failed
         run: python -m workers.ga4_ingest
+      - name: Key page check
+        if: always()
+        run: python -m workers.page_check
+      - name: ClickUp tasks
+        if: always()
+        env:
+          CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
+          CLICKUP_ASSIGNEE: ${{ secrets.CLICKUP_ASSIGNEE }}
+        run: python -m workers.clickup_sync

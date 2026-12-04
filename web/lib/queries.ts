@@ -355,3 +355,35 @@ export async function workLog(id: string, limit = 30) {
   ]);
   return { rows, monthHours: tot?.month_hours ?? 0, monthItems: tot?.month_items ?? 0 };
 }
+
+// Daily page checker (migration 012): what the key pages look like now, and what changed.
+export type PageChange = {
+  url: string; field: string; old_value: string | null; new_value: string | null; severity: string; detected_on: string;
+};
+export async function pageChecks(id: string, days = 30) {
+  try {
+    const [[summary], changes, problems] = await Promise.all([
+      q<{ pages: number; last_checked: string | null; errors: number; not_ok: number; noindex: number }>(`
+        select count(*) as pages, max(checked_at)::text as last_checked,
+          count(*) filter (where error is not null) as errors,
+          count(*) filter (where error is null and status_code <> 200) as not_ok,
+          count(*) filter (where robots ilike '%noindex%') as noindex
+        from v_page_check_latest l
+        where l.property_id = $1
+          and exists (select 1 from page_watch w where w.property_id = l.property_id and w.url = l.url and w.active)`, [id]),
+      q<PageChange>(`
+        select url, field, old_value, new_value, severity, detected_on::text as detected_on
+        from page_changes where property_id = $1 and detected_on > current_date - $2::int
+        order by detected_on desc, case severity when 'high' then 0 when 'medium' then 1 else 2 end, url
+        limit 100`, [id, days]),
+      q<{ url: string; status_code: number | null; error: string | null; robots: string | null }>(`
+        select l.url, l.status_code, l.error, l.robots from v_page_check_latest l
+        join page_watch w on w.property_id = l.property_id and w.url = l.url and w.active
+        where l.property_id = $1 and (l.error is not null or l.status_code <> 200 or l.robots ilike '%noindex%')
+        order by l.url`, [id]),
+    ]);
+    return { summary, changes, problems };
+  } catch {
+    return null; // migration 012 not applied
+  }
+}
