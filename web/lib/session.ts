@@ -23,16 +23,24 @@ export function safeEqual(a: string, b: string) {
   return diff === 0;
 }
 
-export async function makeToken(secret: string) {
+// Role: "admin" (you) or "c:<client uuid>" (a client login, read-only, that client's sites only).
+export type Role = "admin" | `c:${string}`;
+
+export async function makeToken(secret: string, role: Role = "admin") {
   const exp = String(Date.now() + MAX_AGE_S * 1000);
-  return `${exp}.${await sign(exp, secret)}`;
+  const body = `${exp}.${role}`;
+  return `${body}.${await sign(body, secret)}`;
 }
 
-export async function verifyToken(token: string | undefined, secret: string) {
-  if (!token) return false;
-  const [exp, mac] = token.split(".");
-  if (!exp || !mac || Number(exp) < Date.now()) return false;
-  return safeEqual(mac, await sign(exp, secret));
+/** Returns the role the cookie was signed for, or null if it is missing, expired or forged. */
+export async function verifyToken(token: string | undefined, secret: string): Promise<Role | null> {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [exp, role, mac] = parts;
+  if (!exp || !mac || Number(exp) < Date.now()) return null;
+  if (role !== "admin" && !/^c:[0-9a-f-]{36}$/i.test(role)) return null;
+  return safeEqual(mac, await sign(`${exp}.${role}`, secret)) ? (role as Role) : null;
 }
 
 /**

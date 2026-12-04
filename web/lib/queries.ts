@@ -8,7 +8,7 @@ export type Kpis = { end: string | null; cur: Totals; prev: Totals };
 
 const EMPTY: Totals = { clicks: 0, impressions: 0, ctr: null, position: null };
 
-export async function listSites() {
+export async function listSites(clientId: string | null = null) {
   return q<{
     id: string; domain: string; client: string | null; gsc_site_url: string | null;
     ga4_property_id: string | null; end: string | null;
@@ -39,17 +39,17 @@ export async function listSites() {
     left join ends e on e.property_id = p.id
     left join tot t on t.property_id = p.id
     left join crawl cr on cr.property_id = p.id
-    where p.active
+    where p.active and ($1::uuid is null or p.client_id = $1::uuid)
     order by p.domain, (p.gsc_site_url is not null) desc, c.name
-  `);
+  `, [clientId]);
 }
 
 export async function getSite(id: string) {
   const rows = await q<{
-    id: string; domain: string; client: string | null; gsc_site_url: string | null;
+    id: string; domain: string; client: string | null; client_id: string | null; gsc_site_url: string | null;
     ga4_property_id: string | null; gsc_end: string | null; ga4_end: string | null;
   }>(`
-    select p.id, p.domain, c.name as client, p.gsc_site_url, p.ga4_property_id,
+    select p.id, p.domain, c.name as client, p.client_id, p.gsc_site_url, p.ga4_property_id,
       (select max(date)::text from gsc_site_daily where property_id = p.id) as gsc_end,
       (select max(date)::text from ga4_daily where property_id = p.id) as ga4_end
     from properties p left join clients c on c.id = p.client_id

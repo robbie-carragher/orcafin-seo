@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { q } from "@/lib/db";
+import { requireAdmin } from "@/lib/viewer";
 
 // Add one work log entry for a site.
 export async function addWork(form: FormData) {
+  await requireAdmin();
   const propertyId = String(form.get("property_id") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(propertyId)) return;
   const doneOn = String(form.get("done_on") ?? "");

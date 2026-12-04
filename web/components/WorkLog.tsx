@@ -5,16 +5,16 @@ import { addWork } from "@/app/p/[id]/actions";
 
 const CATEGORIES = ["technical", "content", "on-page", "links", "reporting", "tracking", "meeting", "other"];
 
-export default function WorkLog({ propertyId, data }: {
-  propertyId: string; data: { rows: WorkRow[]; monthHours: number; monthItems: number };
+export default function WorkLog({ propertyId, data, clientView = false }: {
+  propertyId: string; data: { rows: WorkRow[]; monthHours: number; monthItems: number }; clientView?: boolean;
 }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Vancouver" });
   return (
     <>
-      <h2>Work log</h2>
+      <h2>{clientView ? "Work completed" : "Work log"}</h2>
       <Card title="Work done" count={data.rows.length || undefined}
-        hint={`This month: ${data.monthItems} item${data.monthItems === 1 ? "" : "s"}, ${data.monthHours} hours. Feeds the monthly report.`}>
-        <form action={addWork} className="work-form">
+        hint={`This month: ${data.monthItems} item${data.monthItems === 1 ? "" : "s"}, ${data.monthHours} hours.${clientView ? "" : " Feeds the monthly report."}`}>
+        {!clientView && <form action={addWork} className="work-form">
           <input type="hidden" name="property_id" value={propertyId} />
           <input type="date" name="done_on" defaultValue={today} aria-label="Date" required />
           <select name="category" aria-label="Category" defaultValue="technical">
@@ -24,7 +24,7 @@ export default function WorkLog({ propertyId, data }: {
           <input type="text" name="description" placeholder="What was done" aria-label="Description" required className="grow" />
           <input type="number" name="hours" placeholder="Hrs" aria-label="Hours" step="0.25" min="0" max="24" />
           <button type="submit">Add</button>
-        </form>
+        </form>}
         {data.rows.length === 0 ? <p className="empty">Nothing logged yet.</p> : (
           <div className="table-scroll tall x-scroll">
             <table>

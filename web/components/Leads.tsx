@@ -11,7 +11,7 @@ const LABEL: Record<string, string> = {
   cta_click: "CTA clicks",
 };
 
-export default function Leads({ data }: { data: Data }) {
+export default function Leads({ data, clientView = false }: { data: Data; clientView?: boolean }) {
   if (!data) return null;
   const suspect = data.weeks.filter((w) => w.suspect).length;
   const silent = data.names.filter((n) => data.weeks.slice(0, 4).every((w) => !w.events[n]));
@@ -23,13 +23,17 @@ export default function Leads({ data }: { data: Data }) {
         {suspect > 0 && (
           <p className="note warn">
             {suspect} week{suspect > 1 ? "s" : ""} flagged: an event fired more often than there were sessions.
-            That is a tag firing on page load or every click, not real enquiries. Leave those weeks out of client reports.
+            {clientView
+              ? " These counts came from a tracking error, not real enquiries, and are excluded from reporting."
+              : " That is a tag firing on page load or every click, not real enquiries. Leave those weeks out of client reports."}
           </p>
         )}
         {silent.length > 0 && (
           <p className="note">
             No {silent.map((n) => LABEL[n] ?? n).join(", ").toLowerCase()} recorded in the last 4 weeks.
-            Check the tag still fires: click the phone number or email link on the live site and watch GA4 Realtime.
+            {clientView
+              ? " Orcafin is checking that this tracking still works."
+              : " Check the tag still fires: click the phone number or email link on the live site and watch GA4 Realtime."}
           </p>
         )}
         <div className="table-scroll tall x-scroll">

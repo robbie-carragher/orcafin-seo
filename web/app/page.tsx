@@ -1,16 +1,21 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { viewer } from "@/lib/viewer";
 import { listSites } from "@/lib/queries";
 import { change, compact, longDate, pct } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const sites = await listSites();
+  const v = await viewer();
+  const sites = await listSites(v.clientId);
+  // A client with one site goes straight to it.
+  if (!v.admin && sites.length === 1) redirect(`/p/${sites[0].id}`);
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Clients</h1>
+          <h1>{v.admin ? "Clients" : "Your sites"}</h1>
           <div className="meta">Search Console totals for the latest 28 days of data, compared with the 28 days before.</div>
         </div>
       </div>

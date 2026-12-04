@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { viewer } from "@/lib/viewer";
 import LineChart from "@/components/LineChart";
 import { Card, Kpi, RangeTabs, Severity } from "@/components/ui";
 import CoreWebVitals from "@/components/CoreWebVitals";
@@ -24,8 +25,11 @@ export default async function SitePage({
   const range: Range = RANGES.includes(sp.range as Range) ? (sp.range as Range) : "28d";
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
+  const v = await viewer();
   const site = await getSite(id);
-  if (!site) notFound();
+  // A client login sees only its own sites; anything else looks like it does not exist.
+  if (!site || (!v.admin && site.client_id !== v.clientId)) notFound();
+  const isClient = !v.admin;
   const end = site.gsc_end;
 
   const [kpis, series, queries, pages, opp, crawl, ga4, audit, cwv, leadData, links, work] = await Promise.all([
@@ -54,13 +58,13 @@ export default async function SitePage({
     <>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link href="/">Clients</Link> / {site.client ?? "Unassigned"}</div>
+          <div className="crumb">{isClient ? site.client : <><Link href="/">Clients</Link> / {site.client ?? "Unassigned"}</>}</div>
           <h1>{site.domain}</h1>
           <div className="meta">
             Search Console data through {longDate(end)}
             {site.ga4_property_id ? ` · GA4 through ${longDate(site.ga4_end)}` : " · GA4 not linked"}
             {crawl ? ` · Last crawl ${longDate(crawl.latest.finished_at)}` : " · Not crawled yet"}
-            {" · "}<Link href={`/schedule?site=${id}`}>Schedule</Link>
+            {!isClient && <>{" · "}<Link href={`/schedule?site=${id}`}>Schedule</Link></>}
           </div>
         </div>
         <RangeTabs base={`/p/${id}`} range={range} />
@@ -94,7 +98,7 @@ export default async function SitePage({
         </div>
       )}
 
-      <Leads data={leadData} />
+      <Leads data={leadData} clientView={isClient} />
 
       <h2>Opportunities, last 28 days</h2>
       <div className="grid-2">
@@ -207,7 +211,7 @@ export default async function SitePage({
         </Card>
       )}
 
-      <WorkLog propertyId={id} data={work} />
+      <WorkLog propertyId={id} data={work} clientView={isClient} />
 
       <h2>Top content, {RANGE_LABEL[range]}</h2>
       <div className="grid-2">

@@ -10,7 +10,15 @@ export async function middleware(req: NextRequest) {
       status: 503,
     });
   }
-  if (await verifyToken(req.cookies.get(COOKIE)?.value, secret)) {
+  const role = await verifyToken(req.cookies.get(COOKIE)?.value, secret);
+  if (role) {
+    // Client logins never see the internal schedule.
+    if (role !== "admin" && req.nextUrl.pathname.startsWith("/schedule")) {
+      const url = req.nextUrl.clone();
+      url.pathname = "/";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
     const res = NextResponse.next();
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
     return res;
